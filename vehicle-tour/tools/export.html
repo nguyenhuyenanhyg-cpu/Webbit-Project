@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><title>匯出 GIF</title></head>
+<body style="font-family:sans-serif">
+<p id="log">載入中…</p>
+<iframe id="app" src="../index.html" width="640" height="360"></iframe>
+<script>
+"use strict";
+/* 這段程式在遊戲頁面裡執行，直接借用遊戲的繪圖函式 */
+function capture(job){
+  const FPS=12;
+  const shots=(cw,ch,seconds,draw)=>{
+    const n=Math.round(seconds*FPS), frames=[];
+    for(let f=0;f<n;f++){
+      cv.width=cw; cv.height=ch; g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,cw,ch);
+      t=seconds*f/n; draw(f/n); frames.push(cv.toDataURL("image/png"));
+    }
+    return { frames, ms:Math.round(seconds*1000/n) };
+  };
+  const sc=SCENES[job.scene]; cur=job.scene; openItem=-1; driving=false;
+  const TAU=Math.PI*2;
+
+  if(job.kind==="background"){
+    const loop={ox:5.1, moto:3.45, safari:3.9, tesla:3.75}[sc.id];
+    return shots(640,360,TAU,p=>{ W=640; H=360; HZ=H*.37; U=.5625; tall=false; LOOP=loop; w=loop*p; BG[sc.id](); LOOP=0; });
+  }
+  if(job.kind==="car"){
+    return shots(300,320,TAU,p=>{
+      W=640; H=360; U=1; mt=t; w=p*(sc.id==="ox"?6*21/22:18*14/40);
+      g.translate(150,295);
+      const bump=Math.abs(Math.sin(mt*(sc.id==="ox"?2.5:8)))*(sc.id==="tesla"?1.5:4);
+      g.translate(0,-bump); if(sc.id==="moto") g.rotate(Math.sin(mt*2)*.1);
+      VEHICLE[sc.id]();
+    });
+  }
+  const [name,key]=sc.items[job.item];
+  /* 每個物件挑一個讓動作剛好接得起來的秒數；rates 是每秒循環次數 */
+  const fixed={ light:6, metro:360/70, charger:2.5, board:6.6, tower:4, bus:7 };
+  const rates={ egret:[1.6/TAU,5/TAU], sparrow:[4/TAU,14/TAU], rice:[2/TAU], scarecrow:[1.8/TAU], store:[1.4/TAU],
+    stall:[.7,2/TAU], giraffe:[1.2/TAU], elephant:[2/TAU], lion:[1.1/TAU,3/TAU], zebra:[1.5/TAU] };
+  let seconds=fixed[key];
+  if(!seconds){
+    let best=9;
+    for(let s=2;s<=8;s+=.005){ const err=Math.max(...rates[key].map(r=>Math.abs(s*r-Math.round(s*r))+(Math.round(s*r)?0:1)))+s*.002; if(err<best){ best=err; seconds=s; } }
+  }
+  return shots(320,300,seconds,()=>{
+    g.translate(160,285); oval(0,2,72,13,"#6b5a3a"); ITEM[key]();
+    const y=-(TALL[key]+34);
+    g.font='900 22px "Noto Sans TC","Microsoft JhengHei",sans-serif';
+    const half=g.measureText(name).width/2+16;
+    box(-half-3,y-21,half*2+6,42,"#3a2412",21); poly("#3a2412",-10,y+19,10,y+19,0,y+31);
+    box(-half,y-18,half*2,36,"#fff6df",18); poly("#fff6df",-7,y+16,7,y+16,0,y+26);
+    text(name,0,y+1,22,"#3a2412");
+  });
+}
+
+const app=document.getElementById("app"), log=document.getElementById("log");
+app.addEventListener("load",async()=>{
+  const game=app.contentWindow;
+  await game.document.fonts.ready;
+  game.eval(capture.toString());
+  const jobs=[];
+  ["ox","moto","safari","tesla"].forEach((id,scene)=>{
+    jobs.push({scene,kind:"background",file:`${id}/background`});
+    jobs.push({scene,kind:"car",file:`${id}/car`});
+    const keys=game.eval(`SCENES[${scene}].items.map(i=>i[1])`);
+    keys.forEach((key,item)=>jobs.push({scene,kind:"item",item,file:`${id}/item${item+1}_${key}`}));
+  });
+  try{
+    for(const [n,job] of jobs.entries()){
+      log.textContent=`匯出中 ${n+1}／${jobs.length}：${job.file}`;
+      const result=game.capture(job);
+      const res=await fetch("/save",{ method:"POST", body:JSON.stringify({ name:job.file, ...result }) });
+      if(!res.ok) throw new Error(`${job.file} ${res.status}`);
+    }
+    log.textContent=`完成：${jobs.length} 個 GIF`; document.title="完成";
+  }catch(err){ log.textContent="失敗："+err.message; console.error(err); }
+},{once:true});
+</script>
+</body>
+</html>
